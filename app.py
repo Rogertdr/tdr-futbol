@@ -262,6 +262,15 @@ def resultats_tdr():
                    .sort_values("Importància (%)", ascending=False).head(10))
     return comparativa, matrius, importancia, (y_val == "H").mean() * 100
 
+@st.cache_data(show_spinner="Calculant l'encert del model millorat a la 2025/26...")
+def encerts_millorat_2526():
+    # Model millorat entrenat amb 2018/19 - 2024/25 i provat amb tota la 2025/26.
+    # Aquesta temporada ja no canvia, així que només es calcula un cop.
+    any_ = df["Temp"].str[:4].astype(int)
+    tr = df[(any_ >= PRIMERA_TEMPORADA_UTIL) & (any_ < 2025)]
+    pred = model_millorat().fit(tr[variables], tr["Res"]).predict(df_val[variables])
+    return int((pred == df_val["Res"]).sum()), len(df_val)
+
 @st.cache_data
 def encert_per_temporada():
     # Validació acumulativa (Taula 6). Només depèn de temporades acabades, així que
@@ -452,26 +461,121 @@ def mostra_partit(estat, local, visitant):
 # 5) LA PÀGINA
 # ============================================================
 st.title("⚽ Es pot predir el resultat d'un partit?")
-st.caption("Treball de Recerca · Les prediccions fan servir el model millorat del període útil: Random Forest amb "
-           "21 variables derivades, 3000 arbres i profunditat màxima 10, entrenat amb LaLiga des de la 2018/19. "
-           "Les pestanyes de resultats mostren el model original del TdR (1000 arbres, des de la 2006/07).")
 
 estat = actualitza()
 comparativa, matrius, importancia, local_2526 = resultats_tdr()
 per_temporada = encert_per_temporada()
 
+st.caption("Treball de Recerca · Les prediccions fan servir el model millorat del període útil: Random Forest amb "
+           "21 variables derivades, 3000 arbres i profunditat màxima 10, entrenat amb LaLiga des de la 2018/19. "
+           "Les pestanyes de resultats mostren el model original del TdR (1000 arbres, des de la 2006/07).")
+st.markdown("#### Resultats del TdR (fixos: model original, validació 2025/26)")
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("Encert RF 2025/26 (model del TdR)", f"{comparativa.loc[0, 'Encert (%)']:.2f} %")
+k1.metric("Encert RF 2025/26", f"{comparativa.loc[0, 'Encert (%)']:.2f} %")
 k2.metric("Encert mitjà per temporada", f"{per_temporada['Random Forest (%)'].mean():.2f} %")
 k3.metric("Sempre local (2025/26)", f"{local_2526:.2f} %")
 k4.metric("A l'atzar", "33,33 %")
 
-t0, t1, t2, t3, t4, t5, t6 = st.tabs(["✅ Jornades jugades", "📅 Jornades pendents", "🔮 Un partit", "✍️ Jornada a mà",
-                                  "📈 Encert per temporada", "⚖️ Models", "🧩 Variables"])
+# ---------- Encert EN DIRECTE del model millorat ----------
+# 2025/26 sencera + tots els partits jugats de la 2026/27 (cada jornada predita
+# amb un model entrenat només amb el que s'havia jugat abans).
+enc_2526, n_2526 = encerts_millorat_2526()
+pas = prediccions_passades(int((estat["amb_vars"]["Temp"] == TEMP_ACTUAL).sum()), estat)
+enc_2627 = int((pas["Encert"] == "✅").sum()) if len(pas) else 0
+enc_tot, n_tot = enc_2526 + enc_2627, n_2526 + len(pas)
+delta = None
+if len(pas):
+    darrera = pas["Jornada"].max()
+    sense = pas[pas["Jornada"] != darrera]
+    abans = (enc_2526 + (sense["Encert"] == "✅").sum()) / (n_2526 + len(sense)) * 100
+    delta = f"{enc_tot / n_tot * 100 - abans:+.2f} punts amb la jornada {darrera}"
+
+# "Sempre local" i la mitjana per temporada, sobre EXACTAMENT els mateixos partits
+loc_2526 = int((df_val["Res"] == "H").sum())
+loc_2627 = int((pas["Resultat"] == "H").sum()) if len(pas) else 0
+local_tot = (loc_2526 + loc_2627) / n_tot * 100
+mitjanes = [enc_2526 / n_2526 * 100] + ([enc_2627 / len(pas) * 100] if len(pas) else [])
+mitjana_temp = sum(mitjanes) / len(mitjanes)
+
+st.markdown(f"#### En directe · 2025/26 + 2026/27 ({n_tot} partits jugats)")
+d1, d2, d3, d4 = st.columns(4)
+d1.metric("Model millorat", f"{enc_tot / n_tot * 100:.2f} %", delta)
+d1.caption(f"{enc_tot} de {n_tot} encertats")
+d2.metric("Mitjana per temporada", f"{mitjana_temp:.2f} %")
+d2.caption("2025/26: " + f"{mitjanes[0]:.2f} %" + (f" · 2026/27: {mitjanes[1]:.2f} %" if len(mitjanes) > 1 else ""))
+d3.metric("Sempre local", f"{local_tot:.2f} %")
+d3.caption(f"{loc_2526 + loc_2627} de {n_tot} van ser victòria local")
+d4.metric("A l'atzar", "33,33 %")
+st.caption("Tot aquest bloc es posa al dia sol cada vegada que es juga una jornada.")
+
+t1, t0, t2, t3, t4, t5, t6 = st.tabs(["📅 Jornades", "📊 Estadístiques", "🔮 Un partit", "✍️ Jornada a mà",
+                                      "📈 Encert per temporada", "⚖️ Models", "🧩 Variables"])
+COLS_PASSADES = ["Data", "Local", "Visitant", "Local (%)", "Empat (%)", "Visitant (%)", "Predicció", "Gols", "Resultat", "Encert"]
+
+with t1:
+    a, b = st.columns([1, 3])
+    if a.button("🔄 Actualitzar resultats de la web"):
+        actualitza.clear()
+        st.rerun()
+    b.info("\n\n".join(estat["avisos"]))
+    pend = estat["pendents"]
+
+    # Un sol selector amb les jornades jugades i les que falten
+    jugades = sorted(int(j) for j in pas["Jornada"].unique()) if len(pas) else []
+    pendents_j = sorted(int(j) for j in pend["Jornada"].unique())
+    totes = sorted(set(jugades) | set(pendents_j))
+
+    def etiqueta(j):
+        parts = []
+        if j in jugades:
+            p = pas[pas["Jornada"] == j]
+            parts.append(f"{(p['Encert'] == '✅').sum()} de {len(p)} encerts")
+        if j in pendents_j:
+            f = pend[pend["Jornada"] == j]
+            d = f["Data"].dropna()
+            rang = f"{d.min():%d/%m} - {d.max():%d/%m} · " if len(d) else ""
+            parts.append(f"{rang}{len(f)} per jugar")
+        nom = "Partits pendents" if j == 0 else f"Jornada {j}"
+        return nom + " · " + " · ".join(parts)
+
+    if not totes:
+        st.info("No hi ha partits per mostrar.")
+    else:
+        # Per defecte, la primera jornada que encara té partits per jugar
+        inici = totes.index(pendents_j[0]) if pendents_j else len(totes) - 1
+        j = st.selectbox("Tria una jornada (les jugades et diuen quantes va encertar el model)", totes,
+                         index=inici, format_func=etiqueta)
+
+        if j in jugades:
+            p = pas[pas["Jornada"] == j]
+            enc = (p["Encert"] == "✅").sum()
+            st.markdown(f"##### Partits jugats · el model en va encertar **{enc} de {len(p)}** ({enc / len(p) * 100:.0f} %)")
+            vista = p.assign(Data=pd.to_datetime(p["Data"]).dt.strftime("%d/%m/%Y"))
+            st.dataframe(vista[COLS_PASSADES], hide_index=True, width="stretch")
+            st.caption("Predicció feta amb un model entrenat només amb els partits jugats abans d'aquesta jornada. "
+                       "H = local, D = empat, A = visitant.")
+
+        if j in pendents_j:
+            f = pend[pend["Jornada"] == j]
+            st.markdown("##### Partits per jugar · predicció del model")
+            taula = prediu(estat, list(zip(f["EqL"], f["EqV"])))[0]
+            taula.insert(0, "Data", f["Data"].dt.strftime("%d/%m %H:%M").fillna("").values)
+            st.dataframe(taula, hide_index=True, width="stretch")
+            partit = st.selectbox("Tria un partit per veure'l en detall", [f"{l} - {v}" for l, v in zip(f["EqL"], f["EqV"])])
+            mostra_partit(estat, *partit.split(" - "))
+            st.caption("Les prediccions fan servir la informació fins al darrer partit jugat. "
+                       "Per a jornades llunyanes, el model encara no sap què passarà a les jornades d'abans.")
+
+    if len(pas):
+        per_j = (pas.groupby("Jornada").agg(Partits=("Encert", "size"), Encerts=("Encert", lambda e: (e == "✅").sum()))
+                 .assign(**{"Encert (%)": lambda t: (t["Encerts"] / t["Partits"] * 100).round(1)}))
+        with st.expander("Encert per jornada"):
+            st.dataframe(per_j, width="stretch")
+        st.caption("Cada jornada s'ha predit amb un model entrenat només amb els partits jugats abans d'aquella jornada, "
+                   "com si la predicció s'hagués fet aquell dia. H = local, D = empat, A = visitant.")
 
 with t0:
-    st.subheader("Què va predir el model i com van acabar els partits (2026/27)")
-    pas = prediccions_passades(int((estat["amb_vars"]["Temp"] == TEMP_ACTUAL).sum()), estat)
+    st.subheader("Com ho està fent el model a la 2026/27")
     if len(pas) == 0:
         st.info("Encara no s'ha jugat cap partit de la 2026/27.")
     else:
@@ -483,46 +587,9 @@ with t0:
         per_j = (pas.groupby("Jornada").agg(Partits=("Encert", "size"), Encerts=("Encert", lambda e: (e == "✅").sum()))
                  .assign(**{"Encert (%)": lambda t: (t["Encerts"] / t["Partits"] * 100).round(1)}))
         st.bar_chart(per_j["Encert (%)"], y_label="Encert (%)", x_label="Jornada")
-        opcions = ["Totes"] + [int(j) for j in per_j.index]
-        tria = st.selectbox("Jornada", opcions, index=len(opcions) - 1,
-                            format_func=lambda j: j if j == "Totes" else
-                            f"Jornada {j} · {per_j.loc[j, 'Encerts']} de {per_j.loc[j, 'Partits']} encerts")
-        vista = pas if tria == "Totes" else pas[pas["Jornada"] == tria]
-        vista = vista.assign(Data=pd.to_datetime(vista["Data"]).dt.strftime("%d/%m/%Y"))
-        st.dataframe(vista[["Data", "Jornada", "Local", "Visitant", "Local (%)", "Empat (%)", "Visitant (%)",
-                            "Predicció", "Gols", "Resultat", "Encert"]], hide_index=True, width="stretch")
-        with st.expander("Encert per jornada"):
-            st.dataframe(per_j, width="stretch")
-    st.caption("Cada jornada s'ha predit amb un model entrenat només amb els partits jugats abans d'aquella jornada, "
-               "com si la predicció s'hagués fet aquell dia. H = local, D = empat, A = visitant.")
-
-with t1:
-    a, b = st.columns([1, 3])
-    if a.button("🔄 Actualitzar resultats de la web"):
-        actualitza.clear()
-        st.rerun()
-    b.info("\n\n".join(estat["avisos"]))
-    pend = estat["pendents"]
-    if len(pend) == 0:
-        st.success("No queda cap partit per jugar.")
-    else:
-        def etiqueta(j):
-            f = pend[pend["Jornada"] == j]
-            if j == 0:
-                return f"Partits pendents ({len(f)})"
-            d = f["Data"].dropna()
-            rang = f" · {d.min():%d/%m} - {d.max():%d/%m}" if len(d) else ""
-            return f"Jornada {j}{rang} ({len(f)} partits)"
-        jornades = sorted(pend["Jornada"].unique())
-        j = st.selectbox("Jornada", jornades, format_func=etiqueta)
-        f = pend[pend["Jornada"] == j]
-        taula = prediu(estat, list(zip(f["EqL"], f["EqV"])))[0]
-        taula.insert(0, "Data", f["Data"].dt.strftime("%d/%m %H:%M").fillna("").values)
-        st.dataframe(taula, hide_index=True, width="stretch")
-        partit = st.selectbox("Tria un partit per veure'l en detall", [f"{l} - {v}" for l, v in zip(f["EqL"], f["EqV"])])
-        mostra_partit(estat, *partit.split(" - "))
-    st.caption("Les prediccions fan servir la informació fins al darrer partit jugat. "
-               "Per a jornades llunyanes, el model encara no sap què passarà a les jornades d'abans.")
+        with st.expander("Tots els partits jugats"):
+            vista = pas.assign(Data=pd.to_datetime(pas["Data"]).dt.strftime("%d/%m/%Y"))
+            st.dataframe(vista[["Jornada"] + COLS_PASSADES], hide_index=True, width="stretch")
 
 with t2:
     eq = estat["equips"]
