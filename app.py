@@ -491,10 +491,15 @@ mitjana_temp = sum(mitjanes) / len(mitjanes)
 
 st.markdown(f"#### En directe · 2025/26 + 2026/27 ({n_tot} partits jugats)")
 d1, d2, d3, d4 = st.columns(4)
-d1.metric("Model millorat", f"{enc_tot / n_tot * 100:.2f} %", delta)
+d1.metric("Model millorat · 2025/26 + 2026/27", f"{enc_tot / n_tot * 100:.2f} %", delta)
 d1.caption(f"{enc_tot} de {n_tot} encertats")
-d2.metric("Mitjana del model per temporada", f"{mitjana_temp:.2f} %")
-d2.caption("Encert del model millorat cada temporada · 2025/26: " + f"{mitjanes[0]:.2f} %" + (f" · 2026/27: {mitjanes[1]:.2f} %" if len(mitjanes) > 1 else ""))
+if len(pas):
+    abans_27 = (sense["Encert"] == "✅").sum() / len(sense) * 100 if len(sense) else None
+    delta_27 = f"{enc_2627 / len(pas) * 100 - abans_27:+.2f} punts amb la jornada {darrera}" if abans_27 is not None else None
+    d2.metric("Model millorat · 2026/27", f"{enc_2627 / len(pas) * 100:.2f} %", delta_27)
+    d2.caption(f"{enc_2627} de {len(pas)} encertats")
+else:
+    d2.metric("Model millorat · 2026/27", "—")
 d3.metric("Sempre local", f"{local_tot:.2f} %")
 d3.caption(f"{loc_2526 + loc_2627} de {n_tot} van ser victòria local")
 d4.metric("A l'atzar", "33,33 %")
