@@ -466,15 +466,7 @@ estat = actualitza()
 comparativa, matrius, importancia, local_2526 = resultats_tdr()
 per_temporada = encert_per_temporada()
 
-st.caption("Treball de Recerca · Les prediccions fan servir el model millorat del període útil: Random Forest amb "
-           "21 variables derivades, 3000 arbres i profunditat màxima 10, entrenat amb LaLiga des de la 2018/19. "
-           "Les pestanyes de resultats mostren el model original del TdR (1000 arbres, des de la 2006/07).")
-st.markdown("#### Resultats del TdR (fixos: model original, validació 2025/26)")
-k1, k2, k3, k4 = st.columns(4)
-k1.metric("Encert RF 2025/26", f"{comparativa.loc[0, 'Encert (%)']:.2f} %")
-k2.metric("Encert mitjà per temporada", f"{per_temporada['Random Forest (%)'].mean():.2f} %")
-k3.metric("Sempre local (2025/26)", f"{local_2526:.2f} %")
-k4.metric("A l'atzar", "33,33 %")
+st.caption("Treball de Recerca · Random Forest amb 21 variables, 3000 arbres, entrenat des de la 2018/19")
 
 # ---------- Encert EN DIRECTE del model millorat ----------
 # 2025/26 sencera + tots els partits jugats de la 2026/27 (cada jornada predita
@@ -501,8 +493,8 @@ st.markdown(f"#### En directe · 2025/26 + 2026/27 ({n_tot} partits jugats)")
 d1, d2, d3, d4 = st.columns(4)
 d1.metric("Model millorat", f"{enc_tot / n_tot * 100:.2f} %", delta)
 d1.caption(f"{enc_tot} de {n_tot} encertats")
-d2.metric("Mitjana per temporada", f"{mitjana_temp:.2f} %")
-d2.caption("2025/26: " + f"{mitjanes[0]:.2f} %" + (f" · 2026/27: {mitjanes[1]:.2f} %" if len(mitjanes) > 1 else ""))
+d2.metric("Mitjana del model per temporada", f"{mitjana_temp:.2f} %")
+d2.caption("Encert del model millorat cada temporada · 2025/26: " + f"{mitjanes[0]:.2f} %" + (f" · 2026/27: {mitjanes[1]:.2f} %" if len(mitjanes) > 1 else ""))
 d3.metric("Sempre local", f"{local_tot:.2f} %")
 d3.caption(f"{loc_2526 + loc_2627} de {n_tot} van ser victòria local")
 d4.metric("A l'atzar", "33,33 %")
@@ -541,8 +533,17 @@ with t1:
     if not totes:
         st.info("No hi ha partits per mostrar.")
     else:
-        # Per defecte, la primera jornada que encara té partits per jugar
-        inici = totes.index(pendents_j[0]) if pendents_j else len(totes) - 1
+        # Per defecte: la PROPERA jornada de veritat (la més pròxima en data que encara té
+        # la majoria de partits per jugar). Un partit ajornat solt d'una jornada antiga no compta.
+        def propera_jornada():
+            if not pendents_j:
+                return jugades[-1] if jugades else totes[-1]
+            info = pend.groupby("Jornada").agg(n=("EqL", "size"), primer=("Data", "min"))
+            completes = info[info["n"] >= 5]
+            if len(completes):
+                return int(completes.sort_values(["primer"], na_position="last").index[0])
+            return int(info.sort_values(["primer"], na_position="last").index[0])
+        inici = totes.index(propera_jornada())
         j = st.selectbox("Tria una jornada (les jugades et diuen quantes va encertar el model)", totes,
                          index=inici, format_func=etiqueta)
 
@@ -575,6 +576,14 @@ with t1:
                    "com si la predicció s'hagués fet aquell dia. H = local, D = empat, A = visitant.")
 
 with t0:
+    st.caption("Model original del TdR: Random Forest amb 1000 arbres entrenat des de la 2006/07, validat amb la 2025/26.")
+    st.markdown("#### Resultats del TdR (fixos: model original, validació 2025/26)")
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Encert RF 2025/26", f"{comparativa.loc[0, 'Encert (%)']:.2f} %")
+    k2.metric("Encert mitjà per temporada", f"{per_temporada['Random Forest (%)'].mean():.2f} %")
+    k3.metric("Sempre local (2025/26)", f"{local_2526:.2f} %")
+    k4.metric("A l'atzar", "33,33 %")
+    st.divider()
     st.subheader("Com ho està fent el model a la 2026/27")
     if len(pas) == 0:
         st.info("Encara no s'ha jugat cap partit de la 2026/27.")
