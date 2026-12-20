@@ -514,8 +514,8 @@ d3.caption(f"{loc_2526 + loc_2627} de {n_tot} van ser victòria local")
 d4.metric("A l'atzar", "33,33 %")
 st.caption("Tot aquest bloc es posa al dia sol cada vegada que es juga una jornada.")
 
-t1, t0, t2, t3, t4, t5, t6 = st.tabs(["📅 Jornades", "📊 Estadístiques", "🔮 Un partit", "✍️ Jornada a mà",
-                                      "📈 Encert per temporada", "⚖️ Models", "🧩 Variables"])
+t1, t0, t2, t3, t4, t6 = st.tabs(["📅 Jornades", "📊 Estadístiques", "🔮 Un partit", "✍️ Jornada a mà",
+                                      "📈 Encert per temporada", "🧩 Variables"])
 COLS_PASSADES = ["Data", "Local", "Visitant", "Local (%)", "Empat (%)", "Visitant (%)", "Predicció", "Gols", "Resultat", "Encert"]
 
 with t1:
@@ -590,14 +590,6 @@ with t1:
                    "com si la predicció s'hagués fet aquell dia. H = local, D = empat, A = visitant.")
 
 with t0:
-    st.caption("Model original del TdR: Random Forest amb 1000 arbres entrenat des de la 2006/07, validat amb la 2025/26.")
-    st.markdown("#### Resultats del TdR (fixos: model original, validació 2025/26)")
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Encert RF 2025/26", f"{comparativa.loc[0, 'Encert (%)']:.2f} %")
-    k2.metric("Encert mitjà per temporada", f"{per_temporada['Random Forest (%)'].mean():.2f} %")
-    k3.metric("Sempre local (2025/26)", f"{local_2526:.2f} %")
-    k4.metric("A l'atzar", "33,33 %")
-    st.divider()
     st.subheader("Com ho està fent el model a la 2026/27")
     if len(pas) == 0:
         st.info("Encara no s'ha jugat cap partit de la 2026/27.")
@@ -640,13 +632,6 @@ with t4:
     st.subheader("Encert per temporada (entrenant només amb les temporades anteriors)")
     st.pyplot(grafic_temporades(per_temporada))
     st.dataframe(per_temporada.round(2), hide_index=True)
-
-with t5:
-    st.subheader("Tres models a la temporada 2025/26")
-    st.pyplot(grafic_models(comparativa))
-    st.dataframe(comparativa, hide_index=True)
-    st.pyplot(grafic_matrius(matrius))
-    st.caption("Fixa't en la columna Empat: el Random Forest és l'únic que en prediu alguns.")
 
 with t6:
     st.subheader("Les 10 variables més influents del Random Forest")
