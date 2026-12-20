@@ -367,7 +367,10 @@ def prediccions_passades(n_partits, _estat):
         falten = files_j[[(l, v) not in ja for l, v in zip(files_j["EqL"], files_j["EqV"])]]
         if len(falten) == 0:
             continue
-        inici = files_j["Data"].min()                     # dia que comença la jornada
+        # Dia que comença la jornada. Només comptem els partits jugats prop dels que falten:
+        # així un partit avançat o ajornat (jugat setmanes abans) no fa començar la jornada massa aviat.
+        prop = files_j[files_j["Data"] >= falten["Data"].min() - pd.Timedelta(days=4)]
+        inici = prop["Data"].min()
         entrena = av[(av["Temp"].str[:4].astype(int) >= PRIMERA_TEMPORADA_UTIL) & av["Res"].notna() & (av["Data"] < inici)]
         model = model_millorat().fit(entrena[variables], entrena["Res"])
         proba = model.predict_proba(falten[variables]); c = list(model.classes_)
@@ -477,7 +480,13 @@ enc_2627 = int((pas["Encert"] == "✅").sum()) if len(pas) else 0
 enc_tot, n_tot = enc_2526 + enc_2627, n_2526 + len(pas)
 delta = None
 if len(pas):
-    darrera = pas["Jornada"].max()
+    # Darrera jornada jugada DE VERITAT: la que té el dia "central" més recent, comptant
+    # només jornades amb almenys 5 partits jugats. Així els partits avançats o ajornats
+    # d'una jornada (per exemple 2 partits de la jornada 23 jugats abans d'hora) no compten.
+    dies = pd.to_datetime(pas["Data"])
+    info_j = pas.assign(D=dies).groupby("Jornada").agg(n=("D", "size"), dia=("D", "median"))
+    completes_j = info_j[info_j["n"] >= 5]
+    darrera = int((completes_j if len(completes_j) else info_j)["dia"].idxmax())
     sense = pas[pas["Jornada"] != darrera]
     abans = (enc_2526 + (sense["Encert"] == "✅").sum()) / (n_2526 + len(sense)) * 100
     delta = f"{enc_tot / n_tot * 100 - abans:+.2f} punts amb la jornada {darrera}"
