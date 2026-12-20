@@ -271,22 +271,32 @@ def encerts_millorat_2526():
     pred = model_millorat().fit(tr[variables], tr["Res"]).predict(df_val[variables])
     return int((pred == df_val["Res"]).sum()), len(df_val)
 
-@st.cache_data
+FITXER_TEMPORADES = "encert_per_temporada_millorat.csv"
+
+@st.cache_data(show_spinner="Calculant l'encert per temporada (només la primera vegada)...")
 def encert_per_temporada():
-    # Validació acumulativa (Taula 6). Només depèn de temporades acabades, així que
-    # el resultat ve calculat al fitxer encert_per_temporada.csv. Si no hi és, es calcula.
-    if os.path.exists("encert_per_temporada.csv"):
-        return pd.read_csv("encert_per_temporada.csv")
+    # Model millorat temporada a temporada, NOMÉS amb el període útil (des de la 2018/19):
+    # per predir una temporada s'entrena amb les temporades útils anteriors.
+    # La 2018/19 és la primera del període i no té cap temporada útil abans, així que
+    # la primera que es pot predir és la 2019/20.
+    # Només depèn de temporades acabades: ve calculat al fitxer (si no hi és, es calcula).
+    if os.path.exists(FITXER_TEMPORADES):
+        return pd.read_csv(FITXER_TEMPORADES)
     d = df[df["Temp"] != "2026/2027"]
-    temps = sorted(d["Temp"].unique(), key=lambda x: int(x.split("/")[0]))
+    any_ = d["Temp"].str[:4].astype(int)
     files_ = []
-    for temp in temps[1:]:
-        tr = d[d["Temp"].str[:4].astype(int) < int(temp[:4])]
-        va = d[d["Temp"] == temp]
-        pred = nou_random_forest().fit(tr[variables], tr["Res"]).predict(va[variables])
-        files_.append({"Temporada": temp, "Random Forest (%)": accuracy_score(va["Res"], pred) * 100,
+    for a in sorted(any_[any_ > PRIMERA_TEMPORADA_UTIL].unique()):
+        tr = d[(any_ >= PRIMERA_TEMPORADA_UTIL) & (any_ < a)]
+        va = d[any_ == a]
+        pred = model_millorat().fit(tr[variables], tr["Res"]).predict(va[variables])
+        files_.append({"Temporada": va["Temp"].iloc[0], "Random Forest (%)": accuracy_score(va["Res"], pred) * 100,
                        "Sempre local (%)": (va["Res"] == "H").mean() * 100})
-    return pd.DataFrame(files_)
+    taula = pd.DataFrame(files_)
+    try:
+        taula.to_csv(FITXER_TEMPORADES, index=False)
+    except OSError:
+        pass
+    return taula
 
 # ============================================================
 # 3) RESULTATS NOUS DE LA WEB + MODEL FINAL (es refà cada 6 hores o amb el botó)
@@ -466,8 +476,6 @@ def mostra_partit(estat, local, visitant):
 st.title("⚽ Es pot predir el resultat d'un partit?")
 
 estat = actualitza()
-comparativa, matrius, importancia, local_2526 = resultats_tdr()
-per_temporada = encert_per_temporada()
 
 st.caption("Treball de Recerca · Random Forest amb 21 variables, 3000 arbres, entrenat des de la 2018/19")
 
@@ -514,8 +522,7 @@ d3.caption(f"{loc_2526 + loc_2627} de {n_tot} van ser victòria local")
 d4.metric("A l'atzar", "33,33 %")
 st.caption("Tot aquest bloc es posa al dia sol cada vegada que es juga una jornada.")
 
-t1, t0, t2, t3, t4, t6 = st.tabs(["📅 Jornades", "📊 Estadístiques", "🔮 Un partit", "✍️ Jornada a mà",
-                                      "📈 Encert per temporada", "🧩 Variables"])
+t1, t0, t2, t3 = st.tabs(["📅 Jornades", "📊 Estadístiques", "🔮 Un partit", "✍️ Jornada a mà"])
 COLS_PASSADES = ["Data", "Local", "Visitant", "Local (%)", "Empat (%)", "Visitant (%)", "Predicció", "Gols", "Resultat", "Encert"]
 
 with t1:
@@ -627,13 +634,3 @@ with t3:
     partits = [(l, v) for l, v in zip(entrada["Local"], entrada["Visitant"]) if l and v and l != v]
     if partits:
         st.dataframe(prediu(estat, partits)[0], hide_index=True, width="stretch")
-
-with t4:
-    st.subheader("Encert per temporada (entrenant només amb les temporades anteriors)")
-    st.pyplot(grafic_temporades(per_temporada))
-    st.dataframe(per_temporada.round(2), hide_index=True)
-
-with t6:
-    st.subheader("Les 10 variables més influents del Random Forest")
-    st.pyplot(grafic_importancia(importancia))
-    st.dataframe(importancia.round(2), hide_index=True)
